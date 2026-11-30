@@ -265,7 +265,7 @@ class Dungeon:
 
 class Archery:
     def __init__(self, studio):
-        self.s=studio; self.frame=studio.learning; self.i=0; self.flipped=False; self.job=None; self.flight=None; self.hits=0
+        self.s=studio; self.frame=studio.learning; self.i=0; self.flipped=False; self.job=None; self.flight=None; self.hits=0; self.completed=set()
         top=tk.Frame(self.frame,bg=BG); top.pack(fill='x',padx=24,pady=10)
         tk.Label(top,text='ARCHERY RANGE  /  LEARNING MODE',bg=BG,fg=INK,font=('Helvetica',16,'bold')).pack(side='left')
         self.combo=ttk.Combobox(top,textvariable=studio.deck,state='readonly',width=18); self.combo.pack(side='right'); self.combo.bind('<<ComboboxSelected>>',studio.change)
@@ -279,7 +279,7 @@ class Archery:
         self.text=tk.Text(self.frame,height=2,wrap='word',bg='white',fg=INK,font=('Helvetica',21,'bold'),relief='flat',padx=15,pady=10,cursor='hand2'); self.text.pack(fill='both',expand=True,padx=24); self.text.tag_configure('center',justify='center'); self.text.bind('<Button-1>',lambda e:self.flip())
         self.refresh()
     def reset(self):
-        self.cancel(); self.i=0; self.flipped=False; self.hits=0; self.refresh(); self.draw()
+        self.cancel(); self.i=0; self.flipped=False; self.hits=0; self.completed.clear(); self.refresh(); self.draw()
     def cancel(self):
         if self.job is not None: self.s.root.after_cancel(self.job); self.job=None
         self.flight=None
@@ -288,6 +288,7 @@ class Archery:
         self.status.config(text=f'Card {self.i+1 if n else 0} of {n}   •   Targets hit: {self.hits}   •   No timer — learn at your own pace')
         self.side.config(text='ANSWER' if self.flipped else 'KEYWORD')
         self.text.config(state='normal'); self.text.delete('1.0','end'); self.text.insert('1.0',card['answer' if self.flipped else 'keyword'] if card else 'Add cards in the Deck Library','center'); self.text.config(state='disabled')
+        self.next.config(text='Next' if card is not None and id(card) in self.completed else 'Next  /  Shoot arrow')
         for b in (self.prev,self.flip_button,self.next): b.config(state='normal' if n and self.flight is None else 'disabled')
     def flip(self):
         if self.s.cards and self.flight is None: self.flipped=not self.flipped; self.refresh()
@@ -295,11 +296,13 @@ class Archery:
         if self.s.cards and self.flight is None: self.i=(self.i-1)%len(self.s.cards); self.flipped=False; self.refresh()
     def shoot(self):
         if not self.s.cards or self.flight is not None: return
+        if id(self.s.cards[self.i]) in self.completed:
+            self.i=(self.i+1)%len(self.s.cards); self.flipped=False; self.refresh(); return
         self.flight=0; self.refresh(); self.animate()
     def animate(self):
         self.job=None; self.draw()
         if self.flight>=1:
-            self.hits+=1; self.i=(self.i+1)%len(self.s.cards); self.flipped=False; self.flight=None; self.refresh(); self.draw(); return
+            self.completed.add(id(self.s.cards[self.i])); self.hits+=1; self.i=(self.i+1)%len(self.s.cards); self.flipped=False; self.flight=None; self.refresh(); self.draw(); return
         self.flight=min(1,self.flight+.045); self.job=self.s.root.after(25,self.animate)
     def draw(self):
         c=self.canvas; c.delete('all'); w=max(c.winfo_width(),100); h=max(c.winfo_height(),100); x=w*.5; y=h*.42
