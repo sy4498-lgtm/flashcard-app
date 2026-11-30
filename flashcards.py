@@ -25,24 +25,14 @@ class Studio:
         self.build_library()
         bar=tk.Frame(self.study,bg=BG,padx=24,pady=12); bar.pack(fill='x')
         self.combo=ttk.Combobox(bar,textvariable=self.deck,state='readonly',values=list(self.data),width=22); self.combo.pack(side='left'); self.combo.bind('<<ComboboxSelected>>',self.change)
-        for label,fn in [('Add card',self.add)]: ttk.Button(bar,text=label,command=fn).pack(side='left',padx=4)
         self.status=tk.Label(self.study,bg=BG,fg=MUTED,font=('Helvetica',11)); self.status.pack()
         self.progress=ttk.Progressbar(self.study,maximum=100); self.progress.pack(fill='x',padx=40,pady=(8,12))
         self.card=tk.Frame(self.study,bg='white',highlightbackground='#d5deed',highlightthickness=1); self.card.pack(fill='both',expand=True,padx=40,pady=4)
         self.side=tk.Label(self.card,bg='white',fg=BLUE,font=('Helvetica',11,'bold')); self.side.pack(pady=(8,3))
-        self.content=tk.Text(self.card,bg='white',fg=INK,font=('Helvetica',24,'bold'),wrap='word',relief='flat',borderwidth=0,highlightthickness=0,cursor='hand2',height=2,padx=24,pady=6); self.content.pack(fill='both',expand=True); self.content.tag_configure('center',justify='center'); self.content.bind('<Button-1>',lambda e:self.flip())
-        self.hint=tk.Label(self.card,text='Click the card to reveal the other side',bg='white',fg=MUTED,font=('Helvetica',11)); self.hint.pack(pady=5); self.hint.bind('<Button-1>',lambda e:self.flip())
-        nav=tk.Frame(self.study,bg=BG); nav.pack(pady=5)
-        for label,fn in [('← Previous',lambda:self.move(-1)),('Flip card',self.flip),('Next →',lambda:self.move(1)),('Shuffle',self.shuffle)]: ttk.Button(nav,text=label,command=fn).pack(side='left',padx=4)
-        actions=tk.Frame(self.study,bg=BG); actions.pack(pady=(0,6))
-        for label,fn in [('Needs practice',lambda:self.mark(False)),('Mastered ✓',lambda:self.mark(True)),('Edit card',self.edit),('Delete card',self.delete)]: ttk.Button(actions,text=label,command=fn).pack(side='left',padx=4)
+        self.content=tk.Text(self.card,bg='white',fg=INK,font=('Helvetica',24,'bold'),wrap='word',relief='flat',borderwidth=0,highlightthickness=0,cursor='hand2',height=2,padx=24,pady=6); self.content.pack(fill='both',expand=True); self.content.tag_configure('center',justify='center')
+        self.hint=tk.Label(self.card,text='Enter your answer in the dungeon below',bg='white',fg=MUTED,font=('Helvetica',11)); self.hint.pack(pady=5)
         self.game=Dungeon(self)
-        # Reserve space for controls before allocating the expandable card.
-        self.card.pack_forget()
-        self.card.pack(fill='both',expand=True,padx=40,pady=4,after=self.progress)
-        for widget in (self.game.panel, actions, nav):
-            widget.pack_configure(side='bottom',before=self.card)
-        root.bind('<Left>',lambda e:self.move(-1) if self.tabs.select()==str(self.study) and not isinstance(e.widget,(tk.Entry,ttk.Entry,ttk.Combobox)) else None); root.bind('<Right>',lambda e:self.move(1) if self.tabs.select()==str(self.study) and not isinstance(e.widget,(tk.Entry,ttk.Entry,ttk.Combobox)) else None); root.bind('<space>',lambda e:self.flip() if e.widget==root and self.tabs.select()==str(self.study) else None)
+        self.game.panel.pack_configure(side='bottom',before=self.card)
         self.tabs.bind("<<NotebookTabChanged>>",self.tab_changed)
         self.refresh()
     def build_library(self):
@@ -110,9 +100,11 @@ class Studio:
         c=self.cards[self.index] if n else None
         self.side.config(text=('ANSWER' if self.flipped else 'KEYWORD')+('   •   MASTERED' if c and c['mastered'] else '') if c else 'YOUR STUDY SPACE')
         self.content.config(state='normal'); self.content.delete('1.0','end'); self.content.insert('1.0',c['answer' if self.flipped else 'keyword'] if c else 'Add your first flashcard','center'); self.content.config(state='disabled')
-        self.hint.config(text='Click to flip • Use arrow keys to navigate' if n else 'Choose Add card to get started')
+        self.hint.config(text='Enter your answer below' if n else 'Add cards in the Deck Library')
         self.refresh_library()
-    def change(self,event=None): self.index=0; self.flipped=False; self.refresh()
+    def change(self,event=None):
+        if hasattr(self,'game') and self.game.active: self.game.finish('Deck changed','Start a new session with this deck.')
+        self.index=0; self.flipped=False; self.refresh()
     def flip(self):
         if self.cards: self.flipped=not self.flipped; self.refresh()
     def move(self,delta):
@@ -153,7 +145,7 @@ class Dungeon:
     """Real-time escape game using a snapshot of the selected deck."""
     def __init__(self, studio):
         self.studio=studio
-        self.active=False; self.player=2; self.monster=0; self.total=0; self.timer=None
+        self.active=False; self.waiting=False; self.player=2; self.monster=0; self.total=0; self.timer=None
         self.panel=tk.Frame(studio.study,bg='#171c30',padx=18,pady=10)
         self.panel.pack(fill='x',padx=40,pady=(0,12))
         top=tk.Frame(self.panel,bg='#171c30'); top.pack(fill='x')
@@ -162,6 +154,7 @@ class Dungeon:
         self.canvas=tk.Canvas(self.panel,height=92,bg='#222a40',highlightthickness=0)
         self.canvas.pack(fill='x',pady=5); self.canvas.bind('<Configure>',lambda e:self.draw())
         self.question=tk.Label(self.panel,text='Start a run using your current deck.',bg='#171c30',fg='white',font=('Helvetica',13,'bold'),wraplength=560,justify='left'); self.question.pack(anchor='w')
+        self.session_status=tk.Label(self.panel,bg='#171c30',fg='#f5d58b'); self.session_status.pack(anchor='w')
         row=tk.Frame(self.panel,bg='#171c30'); row.pack(fill='x',pady=5)
         self.entry=ttk.Entry(row,font=('Helvetica',12),state='disabled'); self.entry.pack(side='left',fill='x',expand=True)
         self.entry.bind('<Return>',lambda e:self.submit())
@@ -190,6 +183,7 @@ class Dungeon:
             self.feedback.config(text='Add at least one flashcard before starting.'); return
         self.cancel_timer()
         self.deck=self.studio.deck.get(); self.pool=[(c['keyword'],c['answer']) for c in self.studio.cards]; self.queue=[]
+        self.stats=[[0,0] for _ in self.pool]; self.round=1; self.waiting=False
         self.player=2; self.monster=0; self.total=0; self.active=True
         self.entry.config(state='normal'); self.button.config(state='normal'); self.feedback.config(text='Monster moves every 5 seconds. Answer quickly to escape!'); self.next_question(); self.draw(); self.entry.focus_set(); self.schedule_tick()
     def cancel_timer(self):
@@ -200,37 +194,68 @@ class Dungeon:
         self.timer=self.studio.root.after(5000,self.tick)
     def tick(self):
         self.timer=None
-        if not self.active: return
+        if not self.active or self.waiting: return
         self.monster=min(12,self.monster+1)
         if self.monster>=self.player:
-            self.finish("CAUGHT! Start a new run to try again.", "The monster caught you. Correct answer: "+self.current[1])
+            self.round_end("Caught! A new chase starts in 3 seconds.")
         else:
             self.schedule_tick()
         self.draw()
     def next_question(self):
         if not self.queue:
-            self.queue=self.pool[:]; random.shuffle(self.queue)
-        self.current=self.queue.pop(); self.question.config(text=f'{self.deck}  •  {self.current[0]}'); self.entry.delete(0,'end')
+            self.queue=[i for i,stat in enumerate(self.stats) if stat[0]<2]; random.shuffle(self.queue)
+        self.current_id=self.queue.pop(); self.current=self.pool[self.current_id]
+        self.studio.index=self.current_id; self.studio.flipped=False; self.studio.refresh()
+        self.question.config(text=f'{self.deck}  •  {self.current[0]}'); self.entry.delete(0,'end')
+        self.update_status()
+    def update_status(self):
+        done=sum(c>=2 for c,w in self.stats)
+        self.session_status.config(text=f'Round {self.round}  •  Cards learned: {done}/{len(self.pool)}  •  Correct recalls: {sum(min(c,2) for c,w in self.stats)}/{2*len(self.pool)}')
     @staticmethod
     def normalize(s): return ' '.join(s.casefold().split())
     def submit(self):
-        if not self.active: return
+        if not self.active or self.waiting: return
         answer=self.entry.get()
-        if not answer.strip(): self.feedback.config(text='Type an answer first.'); return
+        if not answer.strip(): return
         correct=self.normalize(answer)==self.normalize(self.current[1])
+        self.stats[self.current_id][0 if correct else 1]+=1
         if correct:
             self.player=min(12,self.player+2); self.total+=1; msg='Correct! You sprint forward.'
         else:
-            msg='Incorrect. You stay in place. Answer: '+self.current[1]
-        if self.player>=12:
-            self.finish('ESCAPED! You reached the golden door.',msg)
-        elif self.monster>=self.player:
-            self.finish('CAUGHT! Start a new run to try again.',msg)
+            msg='Incorrect. Correct answer: '+self.current[1]
+        self.feedback.config(text=msg); self.update_status()
+        if all(c>=2 for c,w in self.stats):
+            self.finish('SESSION COMPLETE — every card answered correctly twice!',msg)
+            self.summary()
+        elif self.player>=12:
+            self.round_end('Escaped! Next chase starts in 3 seconds.')
         else:
-            self.feedback.config(text=msg); self.next_question()
+            self.next_question()
         self.draw()
+    def round_end(self,title):
+        self.cancel_timer(); self.waiting=True
+        self.question.config(text=title); self.entry.config(state='disabled'); self.button.config(state='disabled')
+        self.timer=self.studio.root.after(3000,self.resume_round)
+    def resume_round(self):
+        self.timer=None
+        if not self.active: return
+        self.round+=1; self.player=2; self.monster=0; self.waiting=False
+        self.queue=[]; self.entry.config(state='normal'); self.button.config(state='normal')
+        self.next_question(); self.draw(); self.entry.focus_set(); self.schedule_tick()
+    def summary(self):
+        win=tk.Toplevel(self.studio.root); win.title('Session results'); win.geometry('720x440'); win.configure(bg=BG)
+        correct=sum(c for c,w in self.stats); wrong=sum(w for c,w in self.stats)
+        tk.Label(win,text='SESSION COMPLETE',bg=BG,fg=INK,font=('Helvetica',22,'bold')).pack(pady=(20,5))
+        tk.Label(win,text=f'Overall accuracy: {correct}/{correct+wrong} ({correct/(correct+wrong):.1%})  •  Every card recalled twice',bg=BG,fg=MUTED).pack(pady=8)
+        frame=tk.Frame(win); frame.pack(fill='both',expand=True,padx=20,pady=10)
+        table=ttk.Treeview(frame,columns=('key','correct','wrong','ratio'),show='headings')
+        for col,label,width in [('key','Keyword',260),('correct','Correct',90),('wrong','Incorrect',90),('ratio','Accuracy',140)]:
+            table.heading(col,text=label); table.column(col,width=width)
+        scroll=ttk.Scrollbar(frame,orient='vertical',command=table.yview); table.configure(yscrollcommand=scroll.set); scroll.pack(side='right',fill='y'); table.pack(fill='both',expand=True)
+        for (key,answer),(c,w) in zip(self.pool,self.stats): table.insert('','end',values=(key,c,w,f'{c}/{c+w} ({c/(c+w):.1%})'))
+        ttk.Button(win,text='Close summary',command=win.destroy).pack(pady=12)
     def finish(self,title,msg):
-        self.cancel_timer(); self.active=False; self.question.config(text=title); self.feedback.config(text=msg); self.entry.config(state='disabled'); self.button.config(state='disabled')
+        self.cancel_timer(); self.active=False; self.waiting=False; self.question.config(text=title); self.feedback.config(text=msg); self.entry.config(state='disabled'); self.button.config(state='disabled')
 
 if __name__=='__main__':
     root=tk.Tk(); Studio(root); root.mainloop()
