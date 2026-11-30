@@ -19,6 +19,14 @@ class Studio:
         header=tk.Frame(root,bg=INK,padx=26,pady=18); header.pack(fill='x')
         tk.Label(header,text='FLASHCARD STUDIO',font=('Helvetica',22,'bold'),fg='white',bg=INK).pack(anchor='w')
         tk.Label(header,text='Build your knowledge, one card at a time.',fg='#cbd5e1',bg=INK,font=('Helvetica',11)).pack(anchor='w')
+        self.lockdown=False
+        self.focus_controls=tk.Frame(header,bg=INK)
+        self.focus_controls.place(relx=1,rely=0.5,anchor='e')
+        self.lock_button=ttk.Button(self.focus_controls,text='Lockdown mode',command=self.enable_lockdown)
+        self.lock_button.pack(side='left',padx=5)
+        self.quit_button=ttk.Button(self.focus_controls,text='Quit app',command=self.quit_app)
+        self.quit_button.pack(side='left')
+        root.protocol('WM_DELETE_WINDOW',self.quit_app)
         self.tabs=ttk.Notebook(root); self.tabs.pack(fill='both',expand=True,padx=12,pady=8)
         self.library=tk.Frame(self.tabs,bg=BG); self.study=tk.Frame(self.tabs,bg=BG)
         self.learning=tk.Frame(self.tabs,bg=BG)
@@ -37,6 +45,22 @@ class Studio:
         self.archery=Archery(self)
         self.tabs.bind("<<NotebookTabChanged>>",self.tab_changed)
         self.refresh()
+    def enable_lockdown(self):
+        if self.lockdown: return
+        if not messagebox.askyesno('Lockdown mode', 'Enter full-screen focus mode? To return to normal mode, quit and reopen Flashcard Studio. System shortcuts remain available.',parent=self.root): return
+        try:
+            self.root.attributes('-fullscreen',True)
+            self.root.attributes('-topmost',True)
+        except tk.TclError:
+            for attribute in ('-fullscreen','-topmost'):
+                try: self.root.attributes(attribute,False)
+                except tk.TclError: pass
+            messagebox.showwarning('Lockdown mode','Full-screen focus mode is not supported by this window manager.',parent=self.root)
+            return
+        self.lockdown=True
+        self.lock_button.configure(text='Lockdown active',state='disabled')
+    def quit_app(self):
+        self.root.destroy()
     def build_library(self):
         tk.Label(self.library,text='YOUR DECK LIBRARY',bg=BG,fg=INK,font=('Helvetica',20,'bold')).pack(anchor='w',padx=24,pady=(20,4))
         tk.Label(self.library,text='Prepare your flashcards at your own pace. Select a deck to view its contents.',bg=BG,fg=MUTED).pack(anchor='w',padx=24)
@@ -208,8 +232,10 @@ class Dungeon:
         if self.timer is not None:
             self.studio.root.after_cancel(self.timer)
             self.timer=None
+    def monster_interval(self):
+        return max(1000, 5000 - 500*(self.round-1))
     def schedule_tick(self):
-        self.timer=self.studio.root.after(5000,self.tick)
+        self.timer=self.studio.root.after(self.monster_interval(),self.tick)
     def tick(self):
         self.timer=None
         if not self.active or self.waiting: return
@@ -228,7 +254,7 @@ class Dungeon:
         self.update_status()
     def update_status(self):
         done=sum(c>=2 for c,w in self.stats)
-        self.session_status.config(text=f'Round {self.round}  •  Cards learned: {done}/{len(self.pool)}  •  Correct recalls: {sum(min(c,2) for c,w in self.stats)}/{2*len(self.pool)}')
+        self.session_status.config(text=f'Round {self.round}  •  Monster: {self.monster_interval()/1000:g}s/tile  •  Cards learned: {done}/{len(self.pool)}  •  Correct recalls: {sum(min(c,2) for c,w in self.stats)}/{2*len(self.pool)}')
     @staticmethod
     def normalize(s): return ' '.join(s.casefold().split())
     def submit(self):
@@ -263,6 +289,7 @@ class Dungeon:
         if not self.active: return
         self.round+=1; self.player=2; self.monster=0; self.waiting=False
         self.queue=[]; self.entry.config(state='normal'); self.button.config(state='normal')
+        self.feedback.config(text=f'Monster moves every {self.monster_interval()/1000:g} seconds this round. Answer quickly!')
         self.next_question(); self.draw(); self.entry.focus_set(); self.schedule_tick()
     def summary(self):
         win=tk.Toplevel(self.studio.root); win.title('Session results'); win.geometry('720x440'); win.configure(bg=BG)
