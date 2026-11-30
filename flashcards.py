@@ -21,7 +21,8 @@ class Studio:
         tk.Label(header,text='Build your knowledge, one card at a time.',fg='#cbd5e1',bg=INK,font=('Helvetica',11)).pack(anchor='w')
         self.tabs=ttk.Notebook(root); self.tabs.pack(fill='both',expand=True,padx=12,pady=8)
         self.library=tk.Frame(self.tabs,bg=BG); self.study=tk.Frame(self.tabs,bg=BG)
-        self.tabs.add(self.library,text='Deck library'); self.tabs.add(self.study,text='Study & Dungeon Run')
+        self.learning=tk.Frame(self.tabs,bg=BG)
+        self.tabs.add(self.library,text='Deck library'); self.tabs.add(self.learning,text='Learning / Archery'); self.tabs.add(self.study,text='Study & Dungeon Run')
         self.build_library()
         bar=tk.Frame(self.study,bg=BG,padx=24,pady=12); bar.pack(fill='x')
         self.combo=ttk.Combobox(bar,textvariable=self.deck,state='readonly',values=list(self.data),width=22); self.combo.pack(side='left'); self.combo.bind('<<ComboboxSelected>>',self.change)
@@ -33,6 +34,7 @@ class Studio:
         self.hint=tk.Label(self.card,text='Enter your answer in the dungeon below',bg='white',fg=MUTED,font=('Helvetica',11)); self.hint.pack(pady=5)
         self.game=Dungeon(self)
         self.game.panel.pack_configure(side='bottom',before=self.card)
+        self.archery=Archery(self)
         self.tabs.bind("<<NotebookTabChanged>>",self.tab_changed)
         self.refresh()
     def build_library(self):
@@ -53,6 +55,7 @@ class Studio:
         self.card_list.bind('<Double-1>',lambda e:self.library_edit())
         row=tk.Frame(right,bg=BG); row.pack(fill='x',pady=8)
         for label,fn in [('Add card',self.add),('Edit',self.library_edit),('Delete',self.library_delete)]: ttk.Button(row,text=label,command=fn).pack(side='left',padx=2)
+        ttk.Button(right,text='Learn this deck / Archery',command=lambda:self.tabs.select(self.learning)).pack(fill='x',pady=4)
         ttk.Button(right,text='Study this deck / Dungeon Run',command=lambda:self.tabs.select(self.study)).pack(fill='x',pady=4)
     def refresh_library(self):
         names=list(self.data)
@@ -85,8 +88,10 @@ class Studio:
         selected=self.card_list.selection()
         if selected: self.index=int(selected[0]); self.delete()
     def tab_changed(self,event=None):
-        if self.tabs.select()==str(self.library) and self.game.active:
+        if self.tabs.select()!=str(self.study) and self.game.active:
             self.game.finish('Run ended — return to start again.','You can prepare decks without a running timer.')
+        if self.tabs.select()==str(self.learning): self.archery.refresh(); self.archery.draw()
+        else: self.archery.cancel(); self.archery.refresh()
     @property
     def cards(self): return self.data[self.deck.get()]
     def save(self):
@@ -105,6 +110,7 @@ class Studio:
     def change(self,event=None):
         if hasattr(self,'game') and self.game.active: self.game.finish('Deck changed','Start a new session with this deck.')
         self.index=0; self.flipped=False; self.refresh()
+        if hasattr(self,'archery'): self.archery.reset()
     def flip(self):
         if self.cards: self.flipped=not self.flipped; self.refresh()
     def move(self,delta):
@@ -256,6 +262,63 @@ class Dungeon:
         ttk.Button(win,text='Close summary',command=win.destroy).pack(pady=12)
     def finish(self,title,msg):
         self.cancel_timer(); self.active=False; self.waiting=False; self.question.config(text=title); self.feedback.config(text=msg); self.entry.config(state='disabled'); self.button.config(state='disabled')
+
+class Archery:
+    def __init__(self, studio):
+        self.s=studio; self.frame=studio.learning; self.i=0; self.flipped=False; self.job=None; self.flight=None; self.hits=0
+        top=tk.Frame(self.frame,bg=BG); top.pack(fill='x',padx=24,pady=10)
+        tk.Label(top,text='ARCHERY RANGE  /  LEARNING MODE',bg=BG,fg=INK,font=('Helvetica',16,'bold')).pack(side='left')
+        self.combo=ttk.Combobox(top,textvariable=studio.deck,state='readonly',width=18); self.combo.pack(side='right'); self.combo.bind('<<ComboboxSelected>>',studio.change)
+        self.status=tk.Label(self.frame,bg=BG,fg=MUTED); self.status.pack()
+        self.canvas=tk.Canvas(self.frame,height=220,bg='#a9c9d5',highlightthickness=0); self.canvas.pack(fill='x',padx=24,pady=8); self.canvas.bind('<Configure>',lambda e:self.draw())
+        row=tk.Frame(self.frame,bg=BG); row.pack(side='bottom',pady=10)
+        self.prev=ttk.Button(row,text='Previous',command=self.previous); self.prev.pack(side='left',padx=5)
+        self.flip_button=ttk.Button(row,text='Flip card',command=self.flip); self.flip_button.pack(side='left',padx=5)
+        self.next=ttk.Button(row,text='Next  /  Shoot arrow',command=self.shoot); self.next.pack(side='left',padx=5)
+        self.side=tk.Label(self.frame,bg='white',fg=BLUE,font=('Helvetica',11,'bold')); self.side.pack(fill='x',padx=24)
+        self.text=tk.Text(self.frame,height=2,wrap='word',bg='white',fg=INK,font=('Helvetica',21,'bold'),relief='flat',padx=15,pady=10,cursor='hand2'); self.text.pack(fill='both',expand=True,padx=24); self.text.tag_configure('center',justify='center'); self.text.bind('<Button-1>',lambda e:self.flip())
+        self.refresh()
+    def reset(self):
+        self.cancel(); self.i=0; self.flipped=False; self.hits=0; self.refresh(); self.draw()
+    def cancel(self):
+        if self.job is not None: self.s.root.after_cancel(self.job); self.job=None
+        self.flight=None
+    def refresh(self):
+        self.combo.config(values=list(self.s.data)); n=len(self.s.cards); self.i=min(self.i,max(0,n-1)); card=self.s.cards[self.i] if n else None
+        self.status.config(text=f'Card {self.i+1 if n else 0} of {n}   •   Targets hit: {self.hits}   •   No timer — learn at your own pace')
+        self.side.config(text='ANSWER' if self.flipped else 'KEYWORD')
+        self.text.config(state='normal'); self.text.delete('1.0','end'); self.text.insert('1.0',card['answer' if self.flipped else 'keyword'] if card else 'Add cards in the Deck Library','center'); self.text.config(state='disabled')
+        for b in (self.prev,self.flip_button,self.next): b.config(state='normal' if n and self.flight is None else 'disabled')
+    def flip(self):
+        if self.s.cards and self.flight is None: self.flipped=not self.flipped; self.refresh()
+    def previous(self):
+        if self.s.cards and self.flight is None: self.i=(self.i-1)%len(self.s.cards); self.flipped=False; self.refresh()
+    def shoot(self):
+        if not self.s.cards or self.flight is not None: return
+        self.flight=0; self.refresh(); self.animate()
+    def animate(self):
+        self.job=None; self.draw()
+        if self.flight>=1:
+            self.hits+=1; self.i=(self.i+1)%len(self.s.cards); self.flipped=False; self.flight=None; self.refresh(); self.draw(); return
+        self.flight=min(1,self.flight+.045); self.job=self.s.root.after(25,self.animate)
+    def draw(self):
+        c=self.canvas; c.delete('all'); w=max(c.winfo_width(),100); h=max(c.winfo_height(),100); x=w*.5; y=h*.42
+        c.create_rectangle(0,0,w,h,fill='#a9c9d5',outline=''); c.create_polygon(0,h*.48,w*.18,h*.22,w*.34,h*.48,w*.65,h*.18,w,h*.48,fill='#6e9291',outline=''); c.create_rectangle(0,h*.48,w,h,fill='#718b52',outline='')
+        c.create_polygon(w*.12,h,w*.43,h*.49,w*.57,h*.49,w*.88,h,fill='#c5ad7c',outline='')
+        for a in (.1,.9):
+            for k in range(4):
+                xx=w*a+(k-1.5)*w*.045; yy=h*(.55+k*.075); c.create_line(xx,yy,xx,yy-26,fill='#65523c',width=5); c.create_oval(xx-19,yy-49,xx+19,yy-15,fill='#355e48',outline='')
+        r=min(w*.09,h*.25); c.create_line(x-r*.6,y+r*.7,x-r*.8,h*.68,x+r*.8,h*.68,x+r*.6,y+r*.7,fill='#755339',width=5)
+        for scale,color in [(1,'#f5e9cf'),(.8,'#26384b'),(.6,'#5595bd'),(.4,'#bd5149'),(.2,'#f5cb54')]:
+            q=r*scale; c.create_oval(x-q,y-q,x+q,y+q,fill=color,outline='')
+        # Foreground bow, viewed from the archer's position.
+        bx=w*.27; by=h*.88; c.create_arc(bx-48,by-75,bx+48,by+75,start=-90,extent=180,style='arc',outline='#70472c',width=8); c.create_line(bx,by-75,bx-18,by,bx,by+75,fill='#eee4d1',width=2)
+        if self.flight is not None:
+            t=self.flight; ax=bx+(x-bx)*t; ay=by+(y-by)*t; length=65*(1-t)+9; c.create_line(ax-length*.65,ay+length*.75,ax,ay,fill='#f7e4b0',width=max(2,int(5*(1-t))),arrow='last');
+        elif self.hits:
+            c.create_line(x-9,y+10,x,y,fill='#f7e4b0',width=3,arrow='last'); c.create_text(x,y-r-12,text='BULLSEYE!',fill='#243b31',font=('Helvetica',12,'bold'))
+        c.create_text(12,12,anchor='nw',text='PRACTICE RANGE',fill='#243b31',font=('Helvetica',10,'bold'))
+
 
 if __name__=='__main__':
     root=tk.Tk(); Studio(root); root.mainloop()
