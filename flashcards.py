@@ -43,8 +43,8 @@ class Studio:
         body=tk.Frame(self.library,bg=BG); body.pack(fill='both',expand=True,padx=24,pady=18)
         left=tk.Frame(body,bg=BG); left.pack(side='left',fill='both',padx=(0,12))
         right=tk.Frame(body,bg=BG); right.pack(side='left',fill='both',expand=True)
-        self.deck_list=ttk.Treeview(left,columns=('count',),show='tree headings',selectmode='browse',height=12)
-        self.deck_list.heading('#0',text='Deck'); self.deck_list.heading('count',text='Cards'); self.deck_list.column('#0',width=150); self.deck_list.column('count',width=55,anchor='center'); self.deck_list.pack(fill='both',expand=True)
+        self.deck_list=ttk.Treeview(left,columns=('count','accuracy'),show='tree headings',selectmode='browse',height=12)
+        self.deck_list.heading('#0',text='Deck'); self.deck_list.heading('count',text='Cards'); self.deck_list.column('#0',width=150); self.deck_list.column('count',width=55,anchor='center'); self.deck_list.heading('accuracy',text='Accuracy'); self.deck_list.column('accuracy',width=95,anchor='center'); self.deck_list.pack(fill='both',expand=True)
         self.deck_list.bind('<<TreeviewSelect>>',self.library_select)
         for label,fn in [('New deck',self.new_deck),('Delete deck',self.delete_deck)]: ttk.Button(left,text=label,command=fn).pack(fill='x',pady=4)
         self.library_title=tk.Label(right,bg=BG,fg=INK,font=('Helvetica',16,'bold')); self.library_title.pack(anchor='w',pady=(0,8))
@@ -57,15 +57,19 @@ class Studio:
         for label,fn in [('Add card',self.add),('Edit',self.library_edit),('Delete',self.library_delete)]: ttk.Button(row,text=label,command=fn).pack(side='left',padx=2)
         ttk.Button(right,text='Learn this deck / Archery',command=lambda:self.tabs.select(self.learning)).pack(fill='x',pady=4)
         ttk.Button(right,text='Study this deck / Dungeon Run',command=lambda:self.tabs.select(self.study)).pack(fill='x',pady=4)
+    def deck_accuracy(self,name):
+        correct=sum(c.get("correct_attempts",0) for c in self.data[name])
+        wrong=sum(c.get("wrong_attempts",0) for c in self.data[name])
+        return f"{correct/(correct+wrong):.1%}" if correct+wrong else "Not tested"
     def refresh_library(self):
         names=list(self.data)
         # Avoid rebuilding the deck list on ordinary card flips.
         existing=self.deck_list.get_children()
         if [self.deck_list.item(i,'text') for i in existing]!=names:
             self.deck_list.delete(*existing)
-            for i,name in enumerate(names): self.deck_list.insert('','end',iid=str(i),text=name,values=(len(self.data[name]),))
+            for i,name in enumerate(names): self.deck_list.insert('','end',iid=str(i),text=name,values=(len(self.data[name]),self.deck_accuracy(name)))
         else:
-            for i,name in enumerate(names): self.deck_list.item(str(i),values=(len(self.data[name]),))
+            for i,name in enumerate(names): self.deck_list.item(str(i),values=(len(self.data[name]),self.deck_accuracy(name)))
         target=str(names.index(self.deck.get()))
         if self.deck_list.selection()!=(target,): self.deck_list.selection_set(target)
         self.library_title.config(text=f'{self.deck.get()}  •  {len(self.cards)} cards')
@@ -140,7 +144,9 @@ class Studio:
         def commit():
             k=key.get().strip(); a=answer.get('1.0','end-1c').strip()
             if not k or not a: messagebox.showwarning('Missing text','Enter both a keyword and a phrase.',parent=win); return
-            if existing is not None: existing.update(keyword=k,answer=a,mastered=False)
+            if existing is not None:
+                if (k,a)!=(existing['keyword'],existing['answer']):
+                    existing.update(keyword=k,answer=a,mastered=False,correct_attempts=0,wrong_attempts=0)
             else: self.cards.append({'keyword':k,'answer':a,'mastered':False}); self.index=len(self.cards)-1
             self.flipped=False; self.save(); self.refresh(); win.destroy()
         ttk.Button(win,text='Save flashcard',command=commit).pack(pady=16); key.focus_set()
@@ -225,6 +231,10 @@ class Dungeon:
         if not answer.strip(): return
         correct=self.normalize(answer)==self.normalize(self.current[1])
         self.stats[self.current_id][0 if correct else 1]+=1
+        card=self.studio.data[self.deck][self.current_id]
+        field="correct_attempts" if correct else "wrong_attempts"
+        card[field]=card.get(field,0)+1
+        self.studio.save(); self.studio.refresh_library()
         if correct:
             self.player=min(12,self.player+2); self.total+=1; msg='Correct! You sprint forward.'
         else:
