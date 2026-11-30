@@ -280,6 +280,7 @@ class Archery:
         tk.Label(top,text='ARCHERY RANGE  /  LEARNING MODE',bg=BG,fg=INK,font=('Helvetica',16,'bold')).pack(side='left')
         self.combo=ttk.Combobox(top,textvariable=studio.deck,state='readonly',width=18); self.combo.pack(side='right'); self.combo.bind('<<ComboboxSelected>>',studio.change)
         self.status=tk.Label(self.frame,bg=BG,fg=MUTED); self.status.pack()
+        self.completion=tk.Label(self.frame,bg=BG,fg="#26734d",font=("Helvetica",12,"bold"),wraplength=620); self.completion.pack(pady=(3,0))
         self.canvas=tk.Canvas(self.frame,height=220,bg='#a9c9d5',highlightthickness=0); self.canvas.pack(fill='x',padx=24,pady=8); self.canvas.bind('<Configure>',lambda e:self.draw())
         row=tk.Frame(self.frame,bg=BG); row.pack(side='bottom',pady=10)
         self.prev=ttk.Button(row,text='Previous',command=self.previous); self.prev.pack(side='left',padx=5)
@@ -296,6 +297,8 @@ class Archery:
     def refresh(self):
         self.combo.config(values=list(self.s.data)); n=len(self.s.cards); self.i=min(self.i,max(0,n-1)); card=self.s.cards[self.i] if n else None
         self.status.config(text=f'Card {self.i+1 if n else 0} of {n}   •   Targets hit: {self.hits}   •   No timer — learn at your own pace')
+        finished = n > 0 and all(id(c) in self.completed for c in self.s.cards)
+        self.completion.config(text='All cards viewed! Great work — you can review again or try Dungeon Run.' if finished else '')
         self.side.config(text='ANSWER' if self.flipped else 'KEYWORD')
         self.text.config(state='normal'); self.text.delete('1.0','end'); self.text.insert('1.0',card['answer' if self.flipped else 'keyword'] if card else 'Add cards in the Deck Library','center'); self.text.config(state='disabled')
         self.next.config(text='Next' if card is not None and id(card) in self.completed else 'Next  /  Shoot arrow')
