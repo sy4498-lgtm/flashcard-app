@@ -23,9 +23,11 @@ class Studio:
         self.focus_controls=tk.Frame(header,bg=INK)
         self.focus_controls.place(relx=1,rely=0.5,anchor='e')
         self.lock_button=ttk.Button(self.focus_controls,text='Lockdown mode',command=self.enable_lockdown)
-        self.lock_button.pack(side='left',padx=5)
         self.quit_button=ttk.Button(self.focus_controls,text='Quit app',command=self.quit_app)
         self.quit_button.pack(side='left')
+        self.root.bind('<FocusOut>',self.check_focus,add='+')
+        self.root.bind('<Unmap>',self.check_focus,add='+')
+        self.focus_job=None
         root.protocol('WM_DELETE_WINDOW',self.quit_app)
         self.tabs=ttk.Notebook(root); self.tabs.pack(fill='both',expand=True,padx=12,pady=8)
         self.library=tk.Frame(self.tabs,bg=BG); self.study=tk.Frame(self.tabs,bg=BG)
@@ -34,6 +36,8 @@ class Studio:
         self.build_library()
         bar=tk.Frame(self.study,bg=BG,padx=24,pady=12); bar.pack(fill='x')
         self.combo=ttk.Combobox(bar,textvariable=self.deck,state='readonly',values=list(self.data),width=22); self.combo.pack(side='left'); self.combo.bind('<<ComboboxSelected>>',self.change)
+        self.lock_button=ttk.Button(bar,text='Lockdown mode',command=self.enable_lockdown); self.lock_button.pack(side='right')
+        self.lock_warning=tk.Label(self.study,bg=BG,fg='#a12640',text='Lockdown: switching away from the app instantly kills the player.',wraplength=650); self.lock_warning.pack()
         self.status=tk.Label(self.study,bg=BG,fg=MUTED,font=('Helvetica',11)); self.status.pack()
         self.progress=ttk.Progressbar(self.study,maximum=100); self.progress.pack(fill='x',padx=40,pady=(8,12))
         self.card=tk.Frame(self.study,bg='white',highlightbackground='#d5deed',highlightthickness=1); self.card.pack(fill='both',expand=True,padx=40,pady=4)
@@ -46,8 +50,8 @@ class Studio:
         self.tabs.bind("<<NotebookTabChanged>>",self.tab_changed)
         self.refresh()
     def enable_lockdown(self):
-        if self.lockdown: return
-        if not messagebox.askyesno('Lockdown mode', 'Enter full-screen focus mode? To return to normal mode, quit and reopen Flashcard Studio. System shortcuts remain available.',parent=self.root): return
+        if self.lockdown or self.tabs.select()!=str(self.study): return
+        if not messagebox.askyesno('Lockdown mode', 'Enter dungeon lockdown? Switching away from the app instantly kills the player. Quit the app to exit lockdown. System shortcuts remain available.',parent=self.root): return
         try:
             self.root.attributes('-fullscreen',True)
             self.root.attributes('-topmost',True)
@@ -58,7 +62,25 @@ class Studio:
             messagebox.showwarning('Lockdown mode','Full-screen focus mode is not supported by this window manager.',parent=self.root)
             return
         self.lockdown=True
+        self.tabs.tab(self.library,state='disabled'); self.tabs.tab(self.learning,state='disabled')
+        self.root.after(300,self.check_focus)
         self.lock_button.configure(text='Lockdown active',state='disabled')
+    def check_focus(self,event=None):
+        if not self.lockdown: return
+        if event is not None and event.type == tk.EventType.Unmap and event.widget is not self.root: return
+        if self.focus_job is not None: return
+        self.focus_job=self.root.after(100,self.verify_focus)
+    def verify_focus(self):
+        self.focus_job=None
+        if not self.lockdown: return
+        try:
+            focused=self.root.focus_displayof() is not None and self.root.state() not in ('iconic','withdrawn')
+        except tk.TclError: return
+        if not focused and self.game.active and not self.game.waiting:
+            self.game.monster=self.game.player
+            self.game.round_end('YOU DIED — screen switched!')
+            self.game.feedback.config(text='Lockdown violation. Return to the app to begin the next round.')
+            self.game.draw()
     def quit_app(self):
         self.root.destroy()
     def build_library(self):
@@ -287,6 +309,8 @@ class Dungeon:
     def resume_round(self):
         self.timer=None
         if not self.active: return
+        if self.studio.lockdown and self.studio.root.focus_displayof() is None:
+            self.timer=self.studio.root.after(300,self.resume_round); return
         self.round+=1; self.player=2; self.monster=0; self.waiting=False
         self.queue=[]; self.entry.config(state='normal'); self.button.config(state='normal')
         self.feedback.config(text=f'Monster moves every {self.monster_interval()/1000:g} seconds this round. Answer quickly!')
