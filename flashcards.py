@@ -277,21 +277,23 @@ class Dungeon:
         self.cancel_timer()
         self.deck=self.studio.deck.get(); self.pool=[(c['keyword'],c['answer']) for c in self.studio.cards]; self.queue=[]
         self.exit_tile=2+2*len(self.pool)
-        self.stats=[[0,0] for _ in self.pool]; self.round=1; self.waiting=False
+        self.stats=[[0,0] for _ in self.pool]; self.round=1; self.waiting=False; self.first_word=True
         self.player=2; self.monster=0; self.total=0; self.active=True
-        self.entry.config(state='normal'); self.button.config(state='normal'); self.feedback.config(text='Monster moves 2 tiles per step, starting every 3 seconds, and accelerates. Answer quickly!'); self.next_question(); self.draw(); self.entry.focus_set(); self.schedule_tick()
+        self.entry.config(state='normal'); self.button.config(state='normal'); self.feedback.config(text='First word: monster moves 1 tile per step. After your first answer: 2 tiles per step.'); self.next_question(); self.draw(); self.entry.focus_set(); self.schedule_tick()
     def cancel_timer(self):
         if self.timer is not None:
             self.studio.root.after_cancel(self.timer)
             self.timer=None
     def monster_interval(self):
         return max(500, 3000 - 350*(self.round-1) - 200*self.monster)
+    def monster_stride(self):
+        return 1 if self.first_word else 2
     def schedule_tick(self):
         self.timer=self.studio.root.after(self.monster_interval(),self.tick)
     def tick(self):
         self.timer=None
         if not self.active or self.waiting: return
-        self.monster=min(self.exit_tile,self.monster+2)
+        self.monster=min(self.exit_tile,self.monster+self.monster_stride())
         self.update_status()
         if self.monster>=self.player:
             self.round_end("Caught! A new chase starts in 3 seconds.")
@@ -307,13 +309,14 @@ class Dungeon:
         self.update_status()
     def update_status(self):
         done=sum(c>=2 for c,w in self.stats)
-        self.session_status.config(text=f'Round {self.round}  •  Monster: {self.monster_interval()/1000:g}s/step (2 tiles)  •  Cards learned: {done}/{len(self.pool)}  •  Correct recalls: {sum(min(c,2) for c,w in self.stats)}/{2*len(self.pool)}')
+        self.session_status.config(text=f'Round {self.round}  •  Monster: {self.monster_interval()/1000:g}s/step ({self.monster_stride()} tiles)  •  Cards learned: {done}/{len(self.pool)}  •  Correct recalls: {sum(min(c,2) for c,w in self.stats)}/{2*len(self.pool)}')
     @staticmethod
     def normalize(s): return ' '.join(s.casefold().split())
     def submit(self):
         if not self.active or self.waiting: return
         answer=self.entry.get()
         if not answer.strip(): return
+        self.first_word=False
         correct=self.normalize(answer)==self.normalize(self.current[1])
         self.stats[self.current_id][0 if correct else 1]+=1
         card=self.studio.data[self.deck][self.current_id]
@@ -342,9 +345,9 @@ class Dungeon:
         if not self.active: return
         if self.studio.lockdown and not self.studio.app_is_active():
             self.timer=self.studio.root.after(300,self.resume_round); return
-        self.round+=1; self.player=2; self.monster=0; self.waiting=False
+        self.round+=1; self.player=2; self.monster=0; self.waiting=False; self.first_word=True
         self.queue=[]; self.entry.config(state='normal'); self.button.config(state='normal')
-        self.feedback.config(text=f'Monster moves every {self.monster_interval()/1000:g} seconds per step (2 tiles) at first, then accelerates!')
+        self.feedback.config(text=f'Monster moves every {self.monster_interval()/1000:g} seconds per step initially. First word: 1 tile per step; later: 2 tiles.')
         self.next_question(); self.draw(); self.entry.focus_set(); self.schedule_tick()
     def summary(self):
         win=tk.Toplevel(self.studio.root); win.title('Session results'); win.geometry('720x440'); win.configure(bg=BG)
