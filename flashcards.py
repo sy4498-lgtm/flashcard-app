@@ -313,10 +313,13 @@ class Archery:
             q=r*scale; c.create_oval(x-q,y-q,x+q,y+q,fill=color,outline='')
         # Foreground bow, viewed from the archer's position.
         bx=w*.27; by=h*.88; c.create_arc(bx-48,by-75,bx+48,by+75,start=-90,extent=180,style='arc',outline='#70472c',width=8); c.create_line(bx,by-75,bx-18,by,bx,by+75,fill='#eee4d1',width=2)
+        # Keep the previous shot embedded while the next arrow is in flight.
+        if self.hits:
+            c.create_line(x-9,y+10,x,y,fill='#f7e4b0',width=3,arrow='last')
         if self.flight is not None:
-            t=self.flight; ax=bx+(x-bx)*t; ay=by+(y-by)*t; length=65*(1-t)+9; c.create_line(ax-length*.65,ay+length*.75,ax,ay,fill='#f7e4b0',width=max(2,int(5*(1-t))),arrow='last');
+            t=self.flight; ax=bx+(x-bx)*t; ay=by+(y-by)*t; length=65*(1-t)+9; c.create_line(ax-length*.65,ay+length*.75,ax,ay,fill='#f7e4b0',width=max(2,int(5*(1-t))),arrow='last')
         elif self.hits:
-            c.create_line(x-9,y+10,x,y,fill='#f7e4b0',width=3,arrow='last'); c.create_text(x,y-r-12,text='BULLSEYE!',fill='#243b31',font=('Helvetica',12,'bold'))
+            c.create_text(x,y-r-12,text='nailed it',fill='#243b31',font=('Helvetica',12,'bold'))
         c.create_text(12,12,anchor='nw',text='PRACTICE RANGE',fill='#243b31',font=('Helvetica',10,'bold'))
 
 
