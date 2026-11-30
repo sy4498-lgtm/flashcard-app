@@ -1,7 +1,31 @@
 import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog
 from pathlib import Path
-import json, random
+import json, random, sys, ctypes
+
+
+def mac_active_probe():
+    if sys.platform != "darwin": return None
+    try:
+        objc = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
+        appkit = ctypes.CDLL("/System/Library/Frameworks/AppKit.framework/AppKit")
+        objc.objc_getClass.argtypes = [ctypes.c_char_p]
+        objc.objc_getClass.restype = ctypes.c_void_p
+        objc.sel_registerName.argtypes = [ctypes.c_char_p]
+        objc.sel_registerName.restype = ctypes.c_void_p
+        address = ctypes.cast(objc.objc_msgSend, ctypes.c_void_p).value
+        send_object = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(address)
+        send_bool = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)(address)
+        app = send_object(objc.objc_getClass(b"NSApplication"), objc.sel_registerName(b"sharedApplication"))
+        selector = objc.sel_registerName(b"isActive")
+        if not app: return None
+        def active():
+            _keep_alive = (objc, appkit)
+            return bool(send_bool(app, selector))
+        return active
+    except (OSError, AttributeError, TypeError):
+        return None
+
 
 SAVE = Path.home() / '.flashcard_studio.json'
 BG='#eef2f7'; INK='#17233d'; MUTED='#64748b'; BLUE='#3959c7'
@@ -28,6 +52,7 @@ class Studio:
         self.root.bind('<FocusOut>',self.check_focus,add='+')
         self.root.bind('<Unmap>',self.check_focus,add='+')
         self.focus_job=None
+        self.native_active=mac_active_probe()
         root.protocol('WM_DELETE_WINDOW',self.quit_app)
         self.tabs=ttk.Notebook(root); self.tabs.pack(fill='both',expand=True,padx=12,pady=8)
         self.library=tk.Frame(self.tabs,bg=BG); self.study=tk.Frame(self.tabs,bg=BG)
@@ -63,24 +88,29 @@ class Studio:
             return
         self.lockdown=True
         self.tabs.tab(self.library,state='disabled'); self.tabs.tab(self.learning,state='disabled')
-        self.root.after(300,self.check_focus)
+        self.check_focus()
         self.lock_button.configure(text='Lockdown active',state='disabled')
     def check_focus(self,event=None):
         if not self.lockdown: return
         if event is not None and event.type == tk.EventType.Unmap and event.widget is not self.root: return
         if self.focus_job is not None: return
         self.focus_job=self.root.after(100,self.verify_focus)
+    def app_is_active(self):
+        try:
+            if self.root.state() in ('iconic','withdrawn'): return False
+            if self.native_active is not None: return self.native_active()
+            return self.root.focus_displayof() is not None
+        except tk.TclError:
+            return False
     def verify_focus(self):
         self.focus_job=None
         if not self.lockdown: return
-        try:
-            focused=self.root.focus_displayof() is not None and self.root.state() not in ('iconic','withdrawn')
-        except tk.TclError: return
-        if not focused and self.game.active and not self.game.waiting:
+        if not self.app_is_active() and self.game.active and not self.game.waiting:
             self.game.monster=self.game.player
             self.game.round_end('YOU DIED — screen switched!')
             self.game.feedback.config(text='Lockdown violation. Return to the app to begin the next round.')
             self.game.draw()
+        self.focus_job=self.root.after(100,self.verify_focus)
     def quit_app(self):
         self.root.destroy()
     def build_library(self):
@@ -309,7 +339,7 @@ class Dungeon:
     def resume_round(self):
         self.timer=None
         if not self.active: return
-        if self.studio.lockdown and self.studio.root.focus_displayof() is None:
+        if self.studio.lockdown and not self.studio.app_is_active():
             self.timer=self.studio.root.after(300,self.resume_round); return
         self.round+=1; self.player=2; self.monster=0; self.waiting=False
         self.queue=[]; self.entry.config(state='normal'); self.button.config(state='normal')
