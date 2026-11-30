@@ -19,22 +19,75 @@ class Studio:
         header=tk.Frame(root,bg=INK,padx=26,pady=18); header.pack(fill='x')
         tk.Label(header,text='FLASHCARD STUDIO',font=('Helvetica',22,'bold'),fg='white',bg=INK).pack(anchor='w')
         tk.Label(header,text='Build your knowledge, one card at a time.',fg='#cbd5e1',bg=INK,font=('Helvetica',11)).pack(anchor='w')
-        bar=tk.Frame(root,bg=BG,padx=24,pady=12); bar.pack(fill='x')
+        self.tabs=ttk.Notebook(root); self.tabs.pack(fill='both',expand=True,padx=12,pady=8)
+        self.library=tk.Frame(self.tabs,bg=BG); self.study=tk.Frame(self.tabs,bg=BG)
+        self.tabs.add(self.library,text='Deck library'); self.tabs.add(self.study,text='Study & Dungeon Run')
+        self.build_library()
+        bar=tk.Frame(self.study,bg=BG,padx=24,pady=12); bar.pack(fill='x')
         self.combo=ttk.Combobox(bar,textvariable=self.deck,state='readonly',values=list(self.data),width=22); self.combo.pack(side='left'); self.combo.bind('<<ComboboxSelected>>',self.change)
-        for label,fn in [('New deck',self.new_deck),('Delete deck',self.delete_deck),('Add card',self.add)]: ttk.Button(bar,text=label,command=fn).pack(side='left',padx=4)
-        self.status=tk.Label(root,bg=BG,fg=MUTED,font=('Helvetica',11)); self.status.pack()
-        self.progress=ttk.Progressbar(root,maximum=100); self.progress.pack(fill='x',padx=40,pady=(8,12))
-        self.card=tk.Frame(root,bg='white',highlightbackground='#d5deed',highlightthickness=1); self.card.pack(fill='both',expand=True,padx=40,pady=4)
+        for label,fn in [('Add card',self.add)]: ttk.Button(bar,text=label,command=fn).pack(side='left',padx=4)
+        self.status=tk.Label(self.study,bg=BG,fg=MUTED,font=('Helvetica',11)); self.status.pack()
+        self.progress=ttk.Progressbar(self.study,maximum=100); self.progress.pack(fill='x',padx=40,pady=(8,12))
+        self.card=tk.Frame(self.study,bg='white',highlightbackground='#d5deed',highlightthickness=1); self.card.pack(fill='both',expand=True,padx=40,pady=4)
         self.side=tk.Label(self.card,bg='white',fg=BLUE,font=('Helvetica',11,'bold')); self.side.pack(pady=(20,5))
         self.content=tk.Text(self.card,bg='white',fg=INK,font=('Helvetica',24,'bold'),wrap='word',relief='flat',borderwidth=0,highlightthickness=0,cursor='hand2',height=4,padx=24,pady=12); self.content.pack(fill='both',expand=True); self.content.tag_configure('center',justify='center'); self.content.bind('<Button-1>',lambda e:self.flip())
         self.hint=tk.Label(self.card,text='Click the card to reveal the other side',bg='white',fg=MUTED,font=('Helvetica',11)); self.hint.pack(pady=14); self.hint.bind('<Button-1>',lambda e:self.flip())
-        nav=tk.Frame(root,bg=BG); nav.pack(pady=10)
+        nav=tk.Frame(self.study,bg=BG); nav.pack(pady=10)
         for label,fn in [('← Previous',lambda:self.move(-1)),('Flip card',self.flip),('Next →',lambda:self.move(1)),('Shuffle',self.shuffle)]: ttk.Button(nav,text=label,command=fn).pack(side='left',padx=4)
-        actions=tk.Frame(root,bg=BG); actions.pack(pady=(0,15))
+        actions=tk.Frame(self.study,bg=BG); actions.pack(pady=(0,15))
         for label,fn in [('Needs practice',lambda:self.mark(False)),('Mastered ✓',lambda:self.mark(True)),('Edit card',self.edit),('Delete card',self.delete)]: ttk.Button(actions,text=label,command=fn).pack(side='left',padx=4)
         self.game=Dungeon(self)
-        root.bind('<Left>',lambda e:self.move(-1) if not isinstance(e.widget,(tk.Entry,ttk.Entry,ttk.Combobox)) else None); root.bind('<Right>',lambda e:self.move(1) if not isinstance(e.widget,(tk.Entry,ttk.Entry,ttk.Combobox)) else None); root.bind('<space>',lambda e:self.flip() if e.widget==root else None)
+        root.bind('<Left>',lambda e:self.move(-1) if self.tabs.select()==str(self.study) and not isinstance(e.widget,(tk.Entry,ttk.Entry,ttk.Combobox)) else None); root.bind('<Right>',lambda e:self.move(1) if self.tabs.select()==str(self.study) and not isinstance(e.widget,(tk.Entry,ttk.Entry,ttk.Combobox)) else None); root.bind('<space>',lambda e:self.flip() if e.widget==root and self.tabs.select()==str(self.study) else None)
+        self.tabs.bind("<<NotebookTabChanged>>",self.tab_changed)
         self.refresh()
+    def build_library(self):
+        tk.Label(self.library,text='YOUR DECK LIBRARY',bg=BG,fg=INK,font=('Helvetica',20,'bold')).pack(anchor='w',padx=24,pady=(20,4))
+        tk.Label(self.library,text='Prepare your flashcards at your own pace. Select a deck to view its contents.',bg=BG,fg=MUTED).pack(anchor='w',padx=24)
+        body=tk.Frame(self.library,bg=BG); body.pack(fill='both',expand=True,padx=24,pady=18)
+        left=tk.Frame(body,bg=BG); left.pack(side='left',fill='both',padx=(0,12))
+        right=tk.Frame(body,bg=BG); right.pack(side='left',fill='both',expand=True)
+        self.deck_list=ttk.Treeview(left,columns=('count',),show='tree headings',selectmode='browse',height=12)
+        self.deck_list.heading('#0',text='Deck'); self.deck_list.heading('count',text='Cards'); self.deck_list.column('#0',width=150); self.deck_list.column('count',width=55,anchor='center'); self.deck_list.pack(fill='both',expand=True)
+        self.deck_list.bind('<<TreeviewSelect>>',self.library_select)
+        for label,fn in [('New deck',self.new_deck),('Delete deck',self.delete_deck)]: ttk.Button(left,text=label,command=fn).pack(fill='x',pady=4)
+        self.library_title=tk.Label(right,bg=BG,fg=INK,font=('Helvetica',16,'bold')); self.library_title.pack(anchor='w',pady=(0,8))
+        table=tk.Frame(right); table.pack(fill='both',expand=True)
+        self.card_list=ttk.Treeview(table,columns=('key','answer','status'),show='headings',selectmode='browse')
+        for col,label,width in [('key','Keyword',130),('answer','Phrase / definition',210),('status','Status',85)]: self.card_list.heading(col,text=label); self.card_list.column(col,width=width,minwidth=55)
+        scroll=ttk.Scrollbar(table,orient='vertical',command=self.card_list.yview); self.card_list.configure(yscrollcommand=scroll.set); scroll.pack(side='right',fill='y'); self.card_list.pack(fill='both',expand=True)
+        self.card_list.bind('<Double-1>',lambda e:self.library_edit())
+        row=tk.Frame(right,bg=BG); row.pack(fill='x',pady=8)
+        for label,fn in [('Add card',self.add),('Edit',self.library_edit),('Delete',self.library_delete)]: ttk.Button(row,text=label,command=fn).pack(side='left',padx=2)
+        ttk.Button(right,text='Study this deck / Dungeon Run',command=lambda:self.tabs.select(self.study)).pack(fill='x',pady=4)
+    def refresh_library(self):
+        names=list(self.data)
+        # Avoid rebuilding the deck list on ordinary card flips.
+        existing=self.deck_list.get_children()
+        if [self.deck_list.item(i,'text') for i in existing]!=names:
+            self.deck_list.delete(*existing)
+            for i,name in enumerate(names): self.deck_list.insert('','end',iid=str(i),text=name,values=(len(self.data[name]),))
+        else:
+            for i,name in enumerate(names): self.deck_list.item(str(i),values=(len(self.data[name]),))
+        target=str(names.index(self.deck.get()))
+        if self.deck_list.selection()!=(target,): self.deck_list.selection_set(target)
+        self.library_title.config(text=f'{self.deck.get()}  •  {len(self.cards)} cards')
+        self.card_list.delete(*self.card_list.get_children())
+        for i,c in enumerate(self.cards): self.card_list.insert('','end',iid=str(i),values=(c['keyword'],c['answer'].replace('\n',' '),'Mastered' if c['mastered'] else 'Practice'))
+        if self.cards: self.card_list.selection_set(str(self.index))
+    def library_select(self,event=None):
+        selected=self.deck_list.selection()
+        if selected:
+            name=self.deck_list.item(selected[0],'text')
+            if name in self.data and name!=self.deck.get(): self.deck.set(name); self.change()
+    def library_edit(self):
+        selected=self.card_list.selection()
+        if selected: self.index=int(selected[0]); self.edit()
+    def library_delete(self):
+        selected=self.card_list.selection()
+        if selected: self.index=int(selected[0]); self.delete()
+    def tab_changed(self,event=None):
+        if self.tabs.select()==str(self.library) and self.game.active:
+            self.game.finish('Run ended — return to start again.','You can prepare decks without a running timer.')
     @property
     def cards(self): return self.data[self.deck.get()]
     def save(self):
@@ -49,6 +102,7 @@ class Studio:
         self.side.config(text=('ANSWER' if self.flipped else 'KEYWORD')+('   •   MASTERED' if c and c['mastered'] else '') if c else 'YOUR STUDY SPACE')
         self.content.config(state='normal'); self.content.delete('1.0','end'); self.content.insert('1.0',c['answer' if self.flipped else 'keyword'] if c else 'Add your first flashcard','center'); self.content.config(state='disabled')
         self.hint.config(text='Click to flip • Use arrow keys to navigate' if n else 'Choose Add card to get started')
+        self.refresh_library()
     def change(self,event=None): self.index=0; self.flipped=False; self.refresh()
     def flip(self):
         if self.cards: self.flipped=not self.flipped; self.refresh()
@@ -91,7 +145,7 @@ class Dungeon:
     def __init__(self, studio):
         self.studio=studio
         self.active=False; self.player=2; self.monster=0; self.total=0; self.timer=None
-        self.panel=tk.Frame(studio.root,bg='#171c30',padx=18,pady=10)
+        self.panel=tk.Frame(studio.study,bg='#171c30',padx=18,pady=10)
         self.panel.pack(fill='x',padx=40,pady=(0,12))
         top=tk.Frame(self.panel,bg='#171c30'); top.pack(fill='x')
         tk.Label(top,text='DUNGEON RUN  /  ESCAPE THE SHADOW',bg='#171c30',fg='#f5d58b',font=('Helvetica',12,'bold')).pack(side='left')
