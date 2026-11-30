@@ -8,14 +8,14 @@ BG='#eef2f7'; INK='#17233d'; MUTED='#64748b'; BLUE='#3959c7'
 
 class Studio:
     def __init__(self, root):
-        self.root=root; root.title('Flashcard Studio'); root.geometry('920x900'); root.minsize(680,760); root.configure(bg=BG)
+        self.root=root; root.title('Flashcard Studio'); root.geometry(f'920x{min(850, root.winfo_screenheight()-100)}'); root.minsize(680,600); root.configure(bg=BG)
         self.data={'My deck': []}
         try:
             if SAVE.exists(): self.data=json.loads(SAVE.read_text(encoding='utf-8'))
         except (OSError, ValueError): messagebox.showwarning('Storage','Could not read saved decks. Existing file will be backed up before saving.'); self.bad=True
         if not self.data: self.data={'My deck': []}
         self.deck=tk.StringVar(value=next(iter(self.data))); self.index=0; self.flipped=False
-        style=ttk.Style(); style.theme_use('clam'); style.configure('TButton',font=('Helvetica',11),padding=9); style.configure('TCombobox',padding=6)
+        style=ttk.Style(); style.theme_use('clam'); style.configure('TButton',font=('Helvetica',11),padding=7); style.map('TButton',background=[('pressed','#b9c9ec'),('active','#e0e8fa')]); style.configure('TCombobox',padding=6)
         header=tk.Frame(root,bg=INK,padx=26,pady=18); header.pack(fill='x')
         tk.Label(header,text='FLASHCARD STUDIO',font=('Helvetica',22,'bold'),fg='white',bg=INK).pack(anchor='w')
         tk.Label(header,text='Build your knowledge, one card at a time.',fg='#cbd5e1',bg=INK,font=('Helvetica',11)).pack(anchor='w')
@@ -29,14 +29,19 @@ class Studio:
         self.status=tk.Label(self.study,bg=BG,fg=MUTED,font=('Helvetica',11)); self.status.pack()
         self.progress=ttk.Progressbar(self.study,maximum=100); self.progress.pack(fill='x',padx=40,pady=(8,12))
         self.card=tk.Frame(self.study,bg='white',highlightbackground='#d5deed',highlightthickness=1); self.card.pack(fill='both',expand=True,padx=40,pady=4)
-        self.side=tk.Label(self.card,bg='white',fg=BLUE,font=('Helvetica',11,'bold')); self.side.pack(pady=(20,5))
-        self.content=tk.Text(self.card,bg='white',fg=INK,font=('Helvetica',24,'bold'),wrap='word',relief='flat',borderwidth=0,highlightthickness=0,cursor='hand2',height=4,padx=24,pady=12); self.content.pack(fill='both',expand=True); self.content.tag_configure('center',justify='center'); self.content.bind('<Button-1>',lambda e:self.flip())
-        self.hint=tk.Label(self.card,text='Click the card to reveal the other side',bg='white',fg=MUTED,font=('Helvetica',11)); self.hint.pack(pady=14); self.hint.bind('<Button-1>',lambda e:self.flip())
-        nav=tk.Frame(self.study,bg=BG); nav.pack(pady=10)
+        self.side=tk.Label(self.card,bg='white',fg=BLUE,font=('Helvetica',11,'bold')); self.side.pack(pady=(8,3))
+        self.content=tk.Text(self.card,bg='white',fg=INK,font=('Helvetica',24,'bold'),wrap='word',relief='flat',borderwidth=0,highlightthickness=0,cursor='hand2',height=2,padx=24,pady=6); self.content.pack(fill='both',expand=True); self.content.tag_configure('center',justify='center'); self.content.bind('<Button-1>',lambda e:self.flip())
+        self.hint=tk.Label(self.card,text='Click the card to reveal the other side',bg='white',fg=MUTED,font=('Helvetica',11)); self.hint.pack(pady=5); self.hint.bind('<Button-1>',lambda e:self.flip())
+        nav=tk.Frame(self.study,bg=BG); nav.pack(pady=5)
         for label,fn in [('← Previous',lambda:self.move(-1)),('Flip card',self.flip),('Next →',lambda:self.move(1)),('Shuffle',self.shuffle)]: ttk.Button(nav,text=label,command=fn).pack(side='left',padx=4)
-        actions=tk.Frame(self.study,bg=BG); actions.pack(pady=(0,15))
+        actions=tk.Frame(self.study,bg=BG); actions.pack(pady=(0,6))
         for label,fn in [('Needs practice',lambda:self.mark(False)),('Mastered ✓',lambda:self.mark(True)),('Edit card',self.edit),('Delete card',self.delete)]: ttk.Button(actions,text=label,command=fn).pack(side='left',padx=4)
         self.game=Dungeon(self)
+        # Reserve space for controls before allocating the expandable card.
+        self.card.pack_forget()
+        self.card.pack(fill='both',expand=True,padx=40,pady=4,after=self.progress)
+        for widget in (self.game.panel, actions, nav):
+            widget.pack_configure(side='bottom',before=self.card)
         root.bind('<Left>',lambda e:self.move(-1) if self.tabs.select()==str(self.study) and not isinstance(e.widget,(tk.Entry,ttk.Entry,ttk.Combobox)) else None); root.bind('<Right>',lambda e:self.move(1) if self.tabs.select()==str(self.study) and not isinstance(e.widget,(tk.Entry,ttk.Entry,ttk.Combobox)) else None); root.bind('<space>',lambda e:self.flip() if e.widget==root and self.tabs.select()==str(self.study) else None)
         self.tabs.bind("<<NotebookTabChanged>>",self.tab_changed)
         self.refresh()
@@ -71,9 +76,13 @@ class Studio:
         target=str(names.index(self.deck.get()))
         if self.deck_list.selection()!=(target,): self.deck_list.selection_set(target)
         self.library_title.config(text=f'{self.deck.get()}  •  {len(self.cards)} cards')
-        self.card_list.delete(*self.card_list.get_children())
-        for i,c in enumerate(self.cards): self.card_list.insert('','end',iid=str(i),values=(c['keyword'],c['answer'].replace('\n',' '),'Mastered' if c['mastered'] else 'Practice'))
-        if self.cards: self.card_list.selection_set(str(self.index))
+        rows=[(c['keyword'],c['answer'].replace('\n',' '),'Mastered' if c['mastered'] else 'Practice') for c in self.cards]
+        signature=(self.deck.get(),tuple(rows))
+        if getattr(self,'_library_signature',None)!=signature:
+            self.card_list.delete(*self.card_list.get_children())
+            for i,row in enumerate(rows): self.card_list.insert('','end',iid=str(i),values=row)
+            self._library_signature=signature
+        if self.cards and self.card_list.selection()!=(str(self.index),): self.card_list.selection_set(str(self.index))
     def library_select(self,event=None):
         selected=self.deck_list.selection()
         if selected:
@@ -158,7 +167,13 @@ class Dungeon:
         self.entry.bind('<Return>',lambda e:self.submit())
         self.button=ttk.Button(row,text='Answer',command=self.submit,state='disabled'); self.button.pack(side='left',padx=(8,0))
         self.feedback=tk.Label(self.panel,text='Correct: move 2 tiles. Monster advances every 5 seconds, even while you type.',bg='#171c30',fg='#cbd5e1',wraplength=560,justify='left'); self.feedback.pack(anchor='w')
-        self.panel.bind('<Configure>',lambda e:[w.configure(wraplength=max(200,e.width-40)) for w in (self.question,self.feedback)])
+        self._wrap_width=0
+        self.panel.bind('<Configure>',self.resize_labels)
+    def resize_labels(self,event):
+        width=max(200,event.width-40)
+        if width!=self._wrap_width:
+            self._wrap_width=width
+            for widget in (self.question,self.feedback): widget.configure(wraplength=width)
     def draw(self):
         c=self.canvas; c.delete('all'); w=max(c.winfo_width(),100); step=(w-36)/13
         for i in range(13):
