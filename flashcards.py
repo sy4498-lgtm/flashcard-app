@@ -87,10 +87,10 @@ class Studio:
         if self.cards and messagebox.askyesno('Delete card','Delete this flashcard?'): self.cards.pop(self.index); self.flipped=False; self.save(); self.refresh()
 
 class Dungeon:
-    """Turn-based escape game using a snapshot of the selected deck."""
+    """Real-time escape game using a snapshot of the selected deck."""
     def __init__(self, studio):
         self.studio=studio
-        self.active=False; self.player=2; self.monster=0; self.total=0
+        self.active=False; self.player=2; self.monster=0; self.total=0; self.timer=None
         self.panel=tk.Frame(studio.root,bg='#171c30',padx=18,pady=10)
         self.panel.pack(fill='x',padx=40,pady=(0,12))
         top=tk.Frame(self.panel,bg='#171c30'); top.pack(fill='x')
@@ -103,7 +103,7 @@ class Dungeon:
         self.entry=ttk.Entry(row,font=('Helvetica',12),state='disabled'); self.entry.pack(side='left',fill='x',expand=True)
         self.entry.bind('<Return>',lambda e:self.submit())
         self.button=ttk.Button(row,text='Answer',command=self.submit,state='disabled'); self.button.pack(side='left',padx=(8,0))
-        self.feedback=tk.Label(self.panel,text='Correct: move 2 tiles. Wrong: monster moves 2. Every turn it advances 1.',bg='#171c30',fg='#cbd5e1',wraplength=560,justify='left'); self.feedback.pack(anchor='w')
+        self.feedback=tk.Label(self.panel,text='Correct: move 2 tiles. Monster advances every 5 seconds, even while you type.',bg='#171c30',fg='#cbd5e1',wraplength=560,justify='left'); self.feedback.pack(anchor='w')
         self.panel.bind('<Configure>',lambda e:[w.configure(wraplength=max(200,e.width-40)) for w in (self.question,self.feedback)])
     def draw(self):
         c=self.canvas; c.delete('all'); w=max(c.winfo_width(),100); step=(w-36)/13
@@ -119,9 +119,25 @@ class Dungeon:
     def start(self):
         if not self.studio.cards:
             self.feedback.config(text='Add at least one flashcard before starting.'); return
+        self.cancel_timer()
         self.deck=self.studio.deck.get(); self.pool=[(c['keyword'],c['answer']) for c in self.studio.cards]; self.queue=[]
         self.player=2; self.monster=0; self.total=0; self.active=True
-        self.entry.config(state='normal'); self.button.config(state='normal'); self.feedback.config(text='Reach the golden door before the monster catches you!'); self.next_question(); self.draw(); self.entry.focus_set()
+        self.entry.config(state='normal'); self.button.config(state='normal'); self.feedback.config(text='Monster moves every 5 seconds. Answer quickly to escape!'); self.next_question(); self.draw(); self.entry.focus_set(); self.schedule_tick()
+    def cancel_timer(self):
+        if self.timer is not None:
+            self.studio.root.after_cancel(self.timer)
+            self.timer=None
+    def schedule_tick(self):
+        self.timer=self.studio.root.after(5000,self.tick)
+    def tick(self):
+        self.timer=None
+        if not self.active: return
+        self.monster=min(12,self.monster+1)
+        if self.monster>=self.player:
+            self.finish("CAUGHT! Start a new run to try again.", "The monster caught you. Correct answer: "+self.current[1])
+        else:
+            self.schedule_tick()
+        self.draw()
     def next_question(self):
         if not self.queue:
             self.queue=self.pool[:]; random.shuffle(self.queue)
@@ -132,11 +148,11 @@ class Dungeon:
         if not self.active: return
         answer=self.entry.get()
         if not answer.strip(): self.feedback.config(text='Type an answer first.'); return
-        correct=self.normalize(answer)==self.normalize(self.current[1]); self.monster+=1
+        correct=self.normalize(answer)==self.normalize(self.current[1])
         if correct:
             self.player=min(12,self.player+2); self.total+=1; msg='Correct! You sprint forward.'
         else:
-            self.monster=min(12,self.monster+2); msg='Incorrect. Answer: '+self.current[1]
+            msg='Incorrect. You stay in place. Answer: '+self.current[1]
         if self.player>=12:
             self.finish('ESCAPED! You reached the golden door.',msg)
         elif self.monster>=self.player:
@@ -145,7 +161,7 @@ class Dungeon:
             self.feedback.config(text=msg); self.next_question()
         self.draw()
     def finish(self,title,msg):
-        self.active=False; self.question.config(text=title); self.feedback.config(text=msg); self.entry.config(state='disabled'); self.button.config(state='disabled')
+        self.cancel_timer(); self.active=False; self.question.config(text=title); self.feedback.config(text=msg); self.entry.config(state='disabled'); self.button.config(state='disabled')
 
 if __name__=='__main__':
     root=tk.Tk(); Studio(root); root.mainloop()
