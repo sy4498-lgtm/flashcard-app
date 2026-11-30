@@ -249,7 +249,7 @@ class Dungeon:
         self.entry=ttk.Entry(row,font=('Helvetica',12),state='disabled'); self.entry.pack(side='left',fill='x',expand=True)
         self.entry.bind('<Return>',lambda e:self.submit())
         self.button=ttk.Button(row,text='Answer',command=self.submit,state='disabled'); self.button.pack(side='left',padx=(8,0))
-        self.feedback=tk.Label(self.panel,text='Correct: move 2 tiles. Monster moves 2 tiles per step and starts at 3 seconds per step and accelerates during each chase.',bg='#171c30',fg='#cbd5e1',wraplength=560,justify='left'); self.feedback.pack(anchor='w')
+        self.feedback=tk.Label(self.panel,text='Correct: move 2 tiles. Monster moves 1 tile per step for the first word, then 2; starts at 3.3 seconds per step and accelerates during each chase.',bg='#171c30',fg='#cbd5e1',wraplength=560,justify='left'); self.feedback.pack(anchor='w')
         self._wrap_width=0
         self.panel.bind('<Configure>',self.resize_labels)
     def resize_labels(self,event):
@@ -285,7 +285,7 @@ class Dungeon:
             self.studio.root.after_cancel(self.timer)
             self.timer=None
     def monster_interval(self):
-        return max(500, 3000 - 350*(self.round-1) - 200*self.monster)
+        return max(800, 3300 - 300*(self.round-1) - 150*self.monster)
     def monster_stride(self):
         return 1 if self.first_word else 2
     def schedule_tick(self):
