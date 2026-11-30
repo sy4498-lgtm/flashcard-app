@@ -111,6 +111,8 @@ class Studio:
         self.content.config(state='normal'); self.content.delete('1.0','end'); self.content.insert('1.0',c['answer' if self.flipped else 'keyword'] if c else 'Add your first flashcard','center'); self.content.config(state='disabled')
         self.hint.config(text='Enter your answer below' if n else 'Add cards in the Deck Library')
         self.refresh_library()
+        if not self.game.active and getattr(self.game,"preview_key",None)!=(self.deck.get(),n):
+            self.game.preview_key=(self.deck.get(),n); self.game.exit_tile=2+2*n; self.game.player=2; self.game.monster=0; self.game.total=0; self.game.draw()
     def change(self,event=None):
         if hasattr(self,'game') and self.game.active: self.game.finish('Deck changed','Start a new session with this deck.')
         self.index=0; self.flipped=False; self.refresh()
@@ -157,7 +159,7 @@ class Dungeon:
     """Real-time escape game using a snapshot of the selected deck."""
     def __init__(self, studio):
         self.studio=studio
-        self.active=False; self.waiting=False; self.player=2; self.monster=0; self.total=0; self.timer=None
+        self.active=False; self.waiting=False; self.player=2; self.monster=0; self.total=0; self.timer=None; self.exit_tile=2+2*len(studio.cards)
         self.panel=tk.Frame(studio.study,bg='#171c30',padx=18,pady=10)
         self.panel.pack(fill='x',padx=40,pady=(0,12))
         top=tk.Frame(self.panel,bg='#171c30'); top.pack(fill='x')
@@ -180,21 +182,25 @@ class Dungeon:
             self._wrap_width=width
             for widget in (self.question,self.feedback): widget.configure(wraplength=width)
     def draw(self):
-        c=self.canvas; c.delete('all'); w=max(c.winfo_width(),100); step=(w-36)/13
-        for i in range(13):
-            x=18+i*step
+        c=self.canvas; c.delete('all'); w=max(c.winfo_width(),100)
+        visible=min(self.exit_tile+1,13); start=max(0,min(self.player-3,self.exit_tile+1-visible)); step=(w-36)/visible
+        for i in range(start,start+visible):
+            x=18+(i-start)*step
             c.create_rectangle(x,8,x+step-2,74,fill='#303b54' if i%2 else '#29334b',outline='#414d65')
             c.create_line(x,49,x+step-2,49,fill='#46516a')
-        def pos(i): return 18+(i+.5)*step
-        x=pos(12); c.create_rectangle(x-9,20,x+9,64,fill='#b98a43',outline='#f5d58b',width=2); c.create_oval(x+3,40,x+6,43,fill='white',outline='')
+        def pos(i): return 18+(i-start+.5)*step
+        x=pos(self.exit_tile); c.create_rectangle(x-9,20,x+9,64,fill='#b98a43',outline='#f5d58b',width=2); c.create_oval(x+3,40,x+6,43,fill='white',outline='')
         x=pos(self.monster); c.create_polygon(x-13,52,x-12,29,x-5,35,x,22,x+5,35,x+12,29,x+13,52,fill='#d15b75',outline=''); c.create_oval(x-7,38,x-3,42,fill='white',outline=''); c.create_oval(x+3,38,x+7,42,fill='white',outline='')
         x=pos(self.player); c.create_oval(x-7,20,x+7,34,fill='#f5d58b',outline=''); c.create_polygon(x,32,x-10,52,x+10,52,fill='#62c5b4',outline=''); c.create_line(x,49,x-8,63,x,49,x+8,63,fill='#e2e8f0',width=3)
-        c.create_text(w/2,84,text=f'ESCAPE  {self.player}/12     •     Correct answers: {self.total}',fill='#e2e8f0',font=('Helvetica',10))
+        if self.exit_tile>=start+visible: c.create_text(w-20,15,text='→',fill='#f5d58b',font=('Helvetica',14,'bold'))
+        if self.monster<start: c.create_text(12,40,text='←',fill='#d15b75',font=('Helvetica',14,'bold'))
+        c.create_text(w/2,84,text=f'ESCAPE  {self.player}/{self.exit_tile}     •     Correct answers: {self.total}     •     Monster: {self.monster}',fill='#e2e8f0',font=('Helvetica',10))
     def start(self):
         if not self.studio.cards:
             self.feedback.config(text='Add at least one flashcard before starting.'); return
         self.cancel_timer()
         self.deck=self.studio.deck.get(); self.pool=[(c['keyword'],c['answer']) for c in self.studio.cards]; self.queue=[]
+        self.exit_tile=2+2*len(self.pool)
         self.stats=[[0,0] for _ in self.pool]; self.round=1; self.waiting=False
         self.player=2; self.monster=0; self.total=0; self.active=True
         self.entry.config(state='normal'); self.button.config(state='normal'); self.feedback.config(text='Monster moves every 5 seconds. Answer quickly to escape!'); self.next_question(); self.draw(); self.entry.focus_set(); self.schedule_tick()
@@ -207,7 +213,7 @@ class Dungeon:
     def tick(self):
         self.timer=None
         if not self.active or self.waiting: return
-        self.monster=min(12,self.monster+1)
+        self.monster=min(self.exit_tile,self.monster+1)
         if self.monster>=self.player:
             self.round_end("Caught! A new chase starts in 3 seconds.")
         else:
@@ -236,14 +242,14 @@ class Dungeon:
         card[field]=card.get(field,0)+1
         self.studio.save(); self.studio.refresh_library()
         if correct:
-            self.player=min(12,self.player+2); self.total+=1; msg='Correct! You sprint forward.'
+            self.player=min(self.exit_tile,self.player+2); self.total+=1; msg='Correct! You sprint forward.'
         else:
             msg='Incorrect. Correct answer: '+self.current[1]
         self.feedback.config(text=msg); self.update_status()
         if all(c>=2 for c,w in self.stats):
             self.finish('SESSION COMPLETE — every card answered correctly twice!',msg)
             self.summary()
-        elif self.player>=12:
+        elif self.player>=self.exit_tile:
             self.round_end('Escaped! Next chase starts in 3 seconds.')
         else:
             self.next_question()
