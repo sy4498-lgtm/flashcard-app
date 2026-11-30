@@ -249,7 +249,7 @@ class Dungeon:
         self.entry=ttk.Entry(row,font=('Helvetica',12),state='disabled'); self.entry.pack(side='left',fill='x',expand=True)
         self.entry.bind('<Return>',lambda e:self.submit())
         self.button=ttk.Button(row,text='Answer',command=self.submit,state='disabled'); self.button.pack(side='left',padx=(8,0))
-        self.feedback=tk.Label(self.panel,text='Correct: move 2 tiles. Monster advances every 5 seconds, even while you type.',bg='#171c30',fg='#cbd5e1',wraplength=560,justify='left'); self.feedback.pack(anchor='w')
+        self.feedback=tk.Label(self.panel,text='Correct: move 2 tiles. Monster starts at 3 seconds per tile and accelerates during each chase.',bg='#171c30',fg='#cbd5e1',wraplength=560,justify='left'); self.feedback.pack(anchor='w')
         self._wrap_width=0
         self.panel.bind('<Configure>',self.resize_labels)
     def resize_labels(self,event):
@@ -279,19 +279,20 @@ class Dungeon:
         self.exit_tile=2+2*len(self.pool)
         self.stats=[[0,0] for _ in self.pool]; self.round=1; self.waiting=False
         self.player=2; self.monster=0; self.total=0; self.active=True
-        self.entry.config(state='normal'); self.button.config(state='normal'); self.feedback.config(text='Monster moves every 5 seconds. Answer quickly to escape!'); self.next_question(); self.draw(); self.entry.focus_set(); self.schedule_tick()
+        self.entry.config(state='normal'); self.button.config(state='normal'); self.feedback.config(text='Monster starts at 3 seconds per tile and accelerates. Answer quickly!'); self.next_question(); self.draw(); self.entry.focus_set(); self.schedule_tick()
     def cancel_timer(self):
         if self.timer is not None:
             self.studio.root.after_cancel(self.timer)
             self.timer=None
     def monster_interval(self):
-        return max(1000, 5000 - 500*(self.round-1))
+        return max(500, 3000 - 350*(self.round-1) - 200*self.monster)
     def schedule_tick(self):
         self.timer=self.studio.root.after(self.monster_interval(),self.tick)
     def tick(self):
         self.timer=None
         if not self.active or self.waiting: return
         self.monster=min(self.exit_tile,self.monster+1)
+        self.update_status()
         if self.monster>=self.player:
             self.round_end("Caught! A new chase starts in 3 seconds.")
         else:
@@ -343,7 +344,7 @@ class Dungeon:
             self.timer=self.studio.root.after(300,self.resume_round); return
         self.round+=1; self.player=2; self.monster=0; self.waiting=False
         self.queue=[]; self.entry.config(state='normal'); self.button.config(state='normal')
-        self.feedback.config(text=f'Monster moves every {self.monster_interval()/1000:g} seconds this round. Answer quickly!')
+        self.feedback.config(text=f'Monster moves every {self.monster_interval()/1000:g} seconds per tile at first, then accelerates!')
         self.next_question(); self.draw(); self.entry.focus_set(); self.schedule_tick()
     def summary(self):
         win=tk.Toplevel(self.studio.root); win.title('Session results'); win.geometry('720x440'); win.configure(bg=BG)
