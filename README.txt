@@ -1,0 +1,1 @@
+Copy all five app files into the root of your existing GitHub Pages repository. Commit and push. Open the HTTPS site and select Get the App. Installation uses browser PWA support; no native installers or app-store packages are included. Offline access requires a successful initial online visit. Device data does not sync automatically.
